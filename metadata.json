@@ -1,0 +1,8 @@
+{
+  "name": "OMEGA SYLLABUS 2026",
+  "description": "Responsive Final Examination Syllabus Portal for 2 in 1 Omega Public School and Kindergarten across mobile, tablet, and desktop devices.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
