@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, Download, ExternalLink, RotateCcw, X } from 'lucide-react';
-import { APPS_SCRIPT_JSON_SNIPPET, RESPONSIVE_APPS_SCRIPT_HTML } from '../utils/appsScriptExport';
+import { RESPONSIVE_APPS_SCRIPT_HTML } from '../utils/appsScriptExport';
 import { SCHOOL_INFO } from '../data/syllabusData';
 
 interface AppsScriptModalProps {
@@ -20,11 +20,10 @@ export function AppsScriptModal({
 }: AppsScriptModalProps) {
   const [activeTab, setActiveTab] = useState<'html' | 'connect'>('html');
   const [copiedHtml, setCopiedHtml] = useState(false);
-  const [copiedGs, setCopiedGs] = useState(false);
-  const [urlInput, setUrlInput] = useState(liveEndpointUrl);
+  const [urlInput, setUrlInput] = useState(liveEndpointUrl || SCHOOL_INFO.appsScriptUrl);
 
   useEffect(() => {
-    setUrlInput(liveEndpointUrl);
+    setUrlInput(liveEndpointUrl || SCHOOL_INFO.appsScriptUrl);
   }, [liveEndpointUrl, open]);
 
   useEffect(() => {
@@ -38,16 +37,11 @@ export function AppsScriptModal({
 
   if (!open) return null;
 
-  const copyText = async (text: string, which: 'html' | 'gs') => {
+  const copyHtml = async () => {
     try {
-      await navigator.clipboard.writeText(text);
-      if (which === 'html') {
-        setCopiedHtml(true);
-        setTimeout(() => setCopiedHtml(false), 2000);
-      } else {
-        setCopiedGs(true);
-        setTimeout(() => setCopiedGs(false), 2000);
-      }
+      await navigator.clipboard.writeText(RESPONSIVE_APPS_SCRIPT_HTML);
+      setCopiedHtml(true);
+      setTimeout(() => setCopiedHtml(false), 2000);
     } catch {
       // Fallback ignored if clipboard permissions are restricted
     }
@@ -83,10 +77,10 @@ export function AppsScriptModal({
               id="apps-script-modal-title"
               className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-[#F2F4F8]"
             >
-              Google Apps Script Deployment
+              Google Apps Script Source & Export
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-[#9AA8C2]">
-              Deploy this responsive layout directly in Apps Script or connect a live JSON endpoint.
+              Live syllabus data is loaded directly from your deployed Apps Script.
             </p>
           </div>
           <button
@@ -121,7 +115,7 @@ export function AppsScriptModal({
                 : 'border-transparent text-slate-500 hover:text-slate-900 dark:text-[#9AA8C2] dark:hover:text-white'
             }`}
           >
-            Connect Live Sheet URL
+            Deployment URL
           </button>
         </div>
 
@@ -129,25 +123,17 @@ export function AppsScriptModal({
           {activeTab === 'html' ? (
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-slate-600 dark:text-[#9AA8C2]">
-                Replace the HTML file inside your Google Apps Script project with this upgraded responsive{' '}
+                If you also want your <code className="font-mono-num">script.google.com</code> deployment itself to render this responsive mobile, tablet, and desktop layout, paste this{' '}
                 <code className="font-mono-num rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-[#132038]">
                   Index.html
-                </code>
-                . It preserves your exact{' '}
-                <code className="font-mono-num rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-[#132038]">
-                  google.script.run.getAppData()
                 </code>{' '}
-                and{' '}
-                <code className="font-mono-num rounded bg-slate-100 px-1.5 py-0.5 text-xs dark:bg-[#132038]">
-                  getClassSyllabus()
-                </code>{' '}
-                calls while adapting smoothly to mobile, tablet, desktop, and print.
+                into your Apps Script editor.
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => copyText(RESPONSIVE_APPS_SCRIPT_HTML, 'html')}
+                  onClick={copyHtml}
                   className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-800 sm:text-sm dark:bg-[#E0B04B] dark:text-[#140E02] dark:hover:bg-[#F3D58A]"
                 >
                   {copiedHtml ? (
@@ -173,12 +159,12 @@ export function AppsScriptModal({
                 </button>
 
                 <a
-                  href={SCHOOL_INFO.appsScriptUrl}
+                  href={liveEndpointUrl || SCHOOL_INFO.appsScriptUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-semibold text-amber-800 hover:underline sm:text-sm dark:text-[#E0B04B]"
                 >
-                  <span>Current Deployment</span>
+                  <span>Open Apps Script Link</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
               </div>
@@ -190,35 +176,15 @@ export function AppsScriptModal({
           ) : (
             <div className="space-y-4">
               <p className="text-sm leading-relaxed text-slate-600 dark:text-[#9AA8C2]">
-                If you add a JSON handler to <code className="font-mono-num">doGet(e)</code> in your Apps Script{' '}
-                <code className="font-mono-num">Code.gs</code>, this web portal can fetch live Google Sheets classes and lessons directly from your deployment URL.
+                This portal reads live classes and lessons directly from your Google Apps Script deployment without requiring any changes to <code className="font-mono-num">Code.gs</code>. You can switch to another deployment URL below if you redeploy.
               </p>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-[#F2F4F8]">
-                    Optional Code.gs JSON Bridge
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => copyText(APPS_SCRIPT_JSON_SNIPPET, 'gs')}
-                    className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 text-xs font-semibold text-amber-800 hover:underline dark:text-[#E0B04B]"
-                  >
-                    {copiedGs ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copiedGs ? 'Copied' : 'Copy Code.gs snippet'}</span>
-                  </button>
-                </div>
-                <pre className="font-mono-num overflow-auto rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-800 dark:border-[#243656] dark:bg-[#132038] dark:text-[#F2F4F8]">
-                  {APPS_SCRIPT_JSON_SNIPPET}
-                </pre>
-              </div>
 
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   onSaveEndpointUrl(urlInput.trim());
                 }}
-                className="space-y-3 border-t border-slate-200 pt-4 dark:border-[#243656]"
+                className="space-y-3"
               >
                 <label
                   htmlFor="apps-script-url-input"
@@ -242,19 +208,19 @@ export function AppsScriptModal({
                     type="submit"
                     className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-800 sm:text-sm dark:bg-[#E0B04B] dark:text-[#140E02] dark:hover:bg-[#F3D58A]"
                   >
-                    Connect Live Endpoint
+                    Use This Deployment URL
                   </button>
                   {liveEndpointUrl && (
                     <button
                       type="button"
                       onClick={() => {
-                        setUrlInput('');
+                        setUrlInput(SCHOOL_INFO.appsScriptUrl);
                         onSaveEndpointUrl('');
                       }}
                       className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-amber-700 sm:text-sm dark:border-[#243656] dark:text-[#F2F4F8]"
                     >
                       <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                      <span>Use Built-in Portal Data</span>
+                      <span>Reset to Default Deployment</span>
                     </button>
                   )}
                 </div>

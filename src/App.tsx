@@ -10,18 +10,24 @@ import { SyllabusDetail } from './components/SyllabusDetail';
 import { AppsScriptModal } from './components/AppsScriptModal';
 import {
   SCHOOL_INFO,
-  getBuiltInClassSyllabus,
-  getBuiltInClasses,
+  fetchLiveAppData,
+  fetchLiveClassSyllabus,
 } from './data/syllabusData';
-import type { AppDataResponse, ClassItem, ClassSyllabusResponse } from './types/syllabus';
+import type { AppConfig, ClassItem, ClassSyllabusResponse } from './types/syllabus';
 
 export default function App() {
   const [isDark, setIsDark] = useState(true);
-  const [classes, setClasses] = useState<ClassItem[]>(() => getBuiltInClasses());
+  const [classes, setClasses] = useState<ClassItem[]>([]);
+  const [config, setConfig] = useState<AppConfig | undefined>(undefined);
+  const [loadingHome, setLoadingHome] = useState(true);
+  const [refreshingHome, setRefreshingHome] = useState(false);
+  const [homeError, setHomeError] = useState<string | null>(null);
+
   const [selectedClass, setSelectedClass] = useState<string | null>(null);
   const [prefillQuery, setPrefillQuery] = useState('');
   const [syllabusData, setSyllabusData] = useState<ClassSyllabusResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [refreshingDetail, setRefreshingDetail] = useState(false);
 
   const [appsScriptModalOpen, setAppsScriptModalOpen] = useState(false);
   const [liveEndpointUrl, setLiveEndpointUrl] = useState('');
@@ -39,78 +45,104 @@ export default function App() {
     }
   }, [isDark]);
 
-  const loadLiveClasses = useCallback(async (endpoint: string) => {
-    setEndpointError(null);
-    try {
-      const separator = endpoint.includes('?') ? '&' : '?';
-      const res = await fetch(`${endpoint}${separator}format=json`);
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || !contentType.includes('application/json')) {
-        throw new Error(
-          'This endpoint returned HTML instead of JSON. Add the Code.gs JSON bridge first or use the built-in syllabus view.'
-        );
+  const loadClasses = useCallback(
+    async (endpointOverride?: string, refresh = false): Promise<boolean> => {
+      const targetEndpoint = endpointOverride !== undefined ? endpointOverride : liveEndpointUrl;
+      if (refresh) {
+        setRefreshingHome(true);
+      } else {
+        setLoadingHome(true);
       }
-      const data = (await res.json()) as AppDataResponse;
-      if (!data.ok || !Array.isArray(data.classes)) {
-        throw new Error(data.error || 'Invalid class data returned by Apps Script.');
-      }
-      setClasses(data.classes);
-      setLiveEndpointUrl(endpoint);
-      setAppsScriptModalOpen(false);
-    } catch (err) {
-      setEndpointError(err instanceof Error ? err.message : 'Unable to reach Apps Script endpoint.');
-    }
-  }, []);
+      setHomeError(null);
 
-  const handleSaveEndpointUrl = (url: string) => {
-    if (!url) {
-      setLiveEndpointUrl('');
-      setEndpointError(null);
-      setClasses(getBuiltInClasses());
+      try {
+        const data = await fetchLiveAppData({
+          endpoint: targetEndpoint || undefined,
+          refresh,
+        });
+        if (!data.ok || !Array.isArray(data.classes)) {
+          throw new Error(data.error || 'Could not load class list from Google Apps Script.');
+        }
+        setClasses(data.classes);
+        setConfig(data.config);
+        return true;
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to reach Google Apps Script deployment.';
+        setHomeError(message);
+        return false;
+      } finally {
+        setLoadingHome(false);
+        setRefreshingHome(false);
+      }
+    },
+    [liveEndpointUrl]
+  );
+
+  useEffect(() => {
+    void loadClasses('', false);
+  }, [loadClasses]);
+
+  const handleSaveEndpointUrl = async (url: string) => {
+    setEndpointError(null);
+    const trimmed = url.trim();
+    const ok = await loadClasses(trimmed, true);
+    if (ok) {
+      setLiveEndpointUrl(trimmed);
+      setSelectedClass(null);
+      setSyllabusData(null);
       setAppsScriptModalOpen(false);
-      return;
+    } else {
+      setEndpointError('Could not load classes from that Apps Script deployment URL.');
     }
-    void loadLiveClasses(url);
   };
 
-  const handleSelectClass = useCallback(
-    async (className: string, queryFromGlobal = '') => {
+  const loadClassSyllabus = useCallback(
+    async (className: string, refresh = false) => {
       const token = ++requestTokenRef.current;
-      setSelectedClass(className);
-      setPrefillQuery(queryFromGlobal);
-      window.scrollTo({ top: 0, behavior: 'auto' });
-
-      if (!liveEndpointUrl) {
-        setLoadingDetail(false);
-        setSyllabusData(getBuiltInClassSyllabus(className));
-        return;
+      if (refresh) {
+        setRefreshingDetail(true);
+      } else {
+        setLoadingDetail(true);
+        setSyllabusData(null);
       }
 
-      setLoadingDetail(true);
-      setSyllabusData(null);
       try {
-        const separator = liveEndpointUrl.includes('?') ? '&' : '?';
-        const res = await fetch(
-          `${liveEndpointUrl}${separator}format=json&className=${encodeURIComponent(className)}`
-        );
-        const data = (await res.json()) as ClassSyllabusResponse;
+        const data = await fetchLiveClassSyllabus(className, {
+          endpoint: liveEndpointUrl || undefined,
+          refresh,
+        });
         if (token !== requestTokenRef.current) return;
         setSyllabusData(data);
-      } catch {
+      } catch (err) {
         if (token !== requestTokenRef.current) return;
         setSyllabusData({
           ok: false,
-          error: 'Network error while fetching syllabus from Apps Script.',
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Network error while fetching live syllabus from Apps Script.',
           stats: { subjects: 0, lessons: 0 },
           subjects: [],
         });
       } finally {
         if (token === requestTokenRef.current) {
           setLoadingDetail(false);
+          setRefreshingDetail(false);
         }
       }
     },
     [liveEndpointUrl]
+  );
+
+  const handleSelectClass = useCallback(
+    (className: string, queryFromGlobal = '') => {
+      setSelectedClass(className);
+      setPrefillQuery(queryFromGlobal);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      void loadClassSyllabus(className, false);
+    },
+    [loadClassSyllabus]
   );
 
   const handleGoHome = useCallback(() => {
@@ -119,6 +151,7 @@ export default function App() {
     setPrefillQuery('');
     setSyllabusData(null);
     setLoadingDetail(false);
+    setRefreshingDetail(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
@@ -154,21 +187,29 @@ export default function App() {
         {selectedClass === null ? (
           <ClassGrid
             classes={classes}
+            config={config}
+            loading={loadingHome}
+            refreshing={refreshingHome}
+            error={homeError}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            onRefresh={() => void loadClasses(undefined, true)}
             onSelectClass={handleSelectClass}
             onOpenAppsScript={() => setAppsScriptModalOpen(true)}
             searchInputRef={searchInputRef}
-            isUsingLiveSource={Boolean(liveEndpointUrl)}
+            endpointUrl={liveEndpointUrl}
           />
         ) : (
           <SyllabusDetail
             className={selectedClass}
+            config={config}
             syllabus={syllabusData}
             loading={loadingDetail}
+            refreshing={refreshingDetail}
             initialQuery={prefillQuery}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            onRefresh={() => void loadClassSyllabus(selectedClass, true)}
             onBack={handleGoHome}
             onPrint={handlePrint}
           />
@@ -177,9 +218,9 @@ export default function App() {
 
       <footer className="no-print border-t border-slate-200 py-6 text-center text-xs text-slate-500 sm:text-sm dark:border-[#243656] dark:text-[#9AA8C2]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          &copy; 2026 {SCHOOL_INFO.name}
+          &copy; {config?.year || '2026'} {config?.school || SCHOOL_INFO.name}
           <span aria-hidden="true"> · </span>
-          Final Examination Syllabus Portal
+          {config?.subtitle || 'Final Examination Syllabus Portal'}
         </div>
       </footer>
 
@@ -187,7 +228,7 @@ export default function App() {
         open={appsScriptModalOpen}
         onClose={() => setAppsScriptModalOpen(false)}
         liveEndpointUrl={liveEndpointUrl}
-        onSaveEndpointUrl={handleSaveEndpointUrl}
+        onSaveEndpointUrl={(url) => void handleSaveEndpointUrl(url)}
         endpointError={endpointError}
       />
     </div>

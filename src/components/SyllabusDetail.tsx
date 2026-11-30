@@ -6,35 +6,42 @@ import {
   ChevronsUpDown,
   Moon,
   Printer,
+  RefreshCw,
   Search,
   Sun,
   X,
 } from 'lucide-react';
-import type { ClassSyllabusResponse } from '../types/syllabus';
+import type { AppConfig, ClassSyllabusResponse } from '../types/syllabus';
 import { SCHOOL_INFO } from '../data/syllabusData';
 
 interface SyllabusDetailProps {
   className: string;
+  config?: AppConfig;
   syllabus: ClassSyllabusResponse | null;
   loading: boolean;
+  refreshing: boolean;
   initialQuery?: string;
   isDark: boolean;
   onToggleTheme: () => void;
+  onRefresh: () => void;
   onBack: () => void;
   onPrint: () => void;
 }
 
 function formatClassHeading(name: string) {
-  return /^(nursery|lkg|ukg)$/i.test(name) ? name : `Class ${name}`;
+  return `Class ${name}`;
 }
 
 export function SyllabusDetail({
   className,
+  config,
   syllabus,
   loading,
+  refreshing,
   initialQuery = '',
   isDark,
   onToggleTheme,
+  onRefresh,
   onBack,
   onPrint,
 }: SyllabusDetailProps) {
@@ -66,8 +73,8 @@ export function SyllabusDetail({
           (l) =>
             !q ||
             subjectMatch ||
-            l.no.toLowerCase().includes(q) ||
-            l.detail.toLowerCase().includes(q)
+            String(l.no).toLowerCase().includes(q) ||
+            String(l.detail).toLowerCase().includes(q)
         );
         return { ...s, lessons };
       })
@@ -110,21 +117,23 @@ export function SyllabusDetail({
   };
 
   const headingLabel = formatClassHeading(className);
+  const schoolName = config?.school || SCHOOL_INFO.name;
+  const yearLabel = config?.year || '2026';
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
       {/* Print-Only Formal School Header */}
       <div className="print-only mb-6 hidden border-b-2 border-slate-900 pb-4 text-center">
-        <div className="text-sm font-semibold uppercase tracking-wide">{SCHOOL_INFO.name}</div>
+        <div className="text-sm font-semibold uppercase tracking-wide">{schoolName}</div>
         <h1 className="font-display mt-1 text-2xl font-bold">
-          Final Examination Syllabus 2026 — {headingLabel}
+          Final Examination Syllabus {yearLabel} — {headingLabel}
         </h1>
       </div>
 
       {loading ? (
         <div className="flex min-h-[320px] flex-col items-center justify-center gap-3 text-sm text-slate-500 dark:text-[#9AA8C2]">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-amber-700 dark:border-[#243656] dark:border-t-[#E0B04B]" />
-          <span>Loading {headingLabel} syllabus…</span>
+          <span>Loading live {headingLabel} syllabus…</span>
         </div>
       ) : !syllabus || !syllabus.ok ? (
         <div className="mx-auto max-w-lg rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-[#243656]">
@@ -134,14 +143,24 @@ export function SyllabusDetail({
           <p className="mt-2 text-sm text-slate-600 dark:text-[#9AA8C2]">
             {syllabus?.error || 'Could not retrieve syllabus entries for this class.'}
           </p>
-          <button
-            type="button"
-            onClick={onBack}
-            className="mt-5 inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white dark:bg-[#E0B04B] dark:text-[#140E02]"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Classes</span>
-          </button>
+          <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white dark:bg-[#E0B04B] dark:text-[#140E02]"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 dark:border-[#243656] dark:bg-[#132038] dark:text-[#F2F4F8]"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <span>Back to Classes</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[272px_minmax(0,1fr)] lg:items-start lg:gap-8">
@@ -158,18 +177,33 @@ export function SyllabusDetail({
                   <span>All Classes</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  aria-label="Toggle light or dark mode"
-                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition-colors hover:border-amber-700 dark:border-[#243656] dark:text-[#F2F4F8] dark:hover:border-[#E0B04B]"
-                >
-                  {isDark ? (
-                    <Sun className="h-4 w-4 text-[#E0B04B]" aria-hidden="true" />
-                  ) : (
-                    <Moon className="h-4 w-4 text-amber-700" aria-hidden="true" />
-                  )}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onRefresh}
+                    disabled={refreshing}
+                    aria-label="Refresh class syllabus"
+                    className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition-colors hover:border-amber-700 disabled:opacity-60 dark:border-[#243656] dark:text-[#F2F4F8] dark:hover:border-[#E0B04B]"
+                  >
+                    <RefreshCw
+                      className={`h-4 w-4 text-amber-700 dark:text-[#E0B04B] ${refreshing ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    aria-label="Toggle light or dark mode"
+                    className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-700 transition-colors hover:border-amber-700 dark:border-[#243656] dark:text-[#F2F4F8] dark:hover:border-[#E0B04B]"
+                  >
+                    {isDark ? (
+                      <Sun className="h-4 w-4 text-[#E0B04B]" aria-hidden="true" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center gap-3.5">
@@ -181,7 +215,7 @@ export function SyllabusDetail({
                     {headingLabel}
                   </h1>
                   <p className="text-xs text-slate-500 dark:text-[#9AA8C2]">
-                    Final Examination 2026
+                    Final Examination {yearLabel}
                   </p>
                 </div>
               </div>
@@ -427,7 +461,7 @@ export function SyllabusDetail({
 
                       {isOpen && (
                         <div className="border-t border-slate-200 dark:border-[#243656]">
-                          <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-4 sm:px-5 dark:border-[#243656] dark:bg-[#192946]/60 dark:text-[#9AA8C2]">
+                          <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-500 sm:grid-cols-[108px_minmax(0,1fr)] sm:gap-4 sm:px-5 dark:border-[#243656] dark:bg-[#192946]/60 dark:text-[#9AA8C2]">
                             <span>Lesson No.</span>
                             <span>Lesson Details</span>
                           </div>
@@ -436,7 +470,7 @@ export function SyllabusDetail({
                             {subj.lessons.map((lesson, idx) => (
                               <div
                                 key={`${subj.subject}-${lesson.no}-${idx}`}
-                                className="print-row grid grid-cols-[72px_minmax(0,1fr)] items-baseline gap-3 px-4 py-3 text-sm sm:grid-cols-[96px_minmax(0,1fr)] sm:gap-4 sm:px-5 sm:py-3.5"
+                                className="print-row grid grid-cols-[84px_minmax(0,1fr)] items-baseline gap-3 px-4 py-3 text-sm sm:grid-cols-[108px_minmax(0,1fr)] sm:gap-4 sm:px-5 sm:py-3.5"
                               >
                                 <span className="font-mono-num text-xs font-semibold text-amber-800 sm:text-sm dark:text-[#E0B04B]">
                                   {lesson.no || '—'}
