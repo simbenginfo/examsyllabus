@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
-import { ArrowRight, Code2, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
+import { ArrowRight, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
 import type { AppConfig, ClassItem, GlobalSearchHit, SchoolLevel } from '../types/syllabus';
 import { SCHOOL_INFO, searchLiveSyllabus } from '../data/syllabusData';
 
@@ -13,9 +13,7 @@ interface ClassGridProps {
   onToggleTheme: () => void;
   onRefresh: () => void;
   onSelectClass: (className: string, prefillQuery?: string) => void;
-  onOpenAppsScript: () => void;
   searchInputRef: RefObject<HTMLInputElement | null>;
-  endpointUrl: string;
 }
 
 const LEVEL_OPTIONS: SchoolLevel[] = ['All', 'Primary', 'Middle', 'Secondary', 'Senior Secondary'];
@@ -43,9 +41,7 @@ export function ClassGrid({
   onToggleTheme,
   onRefresh,
   onSelectClass,
-  onOpenAppsScript,
   searchInputRef,
-  endpointUrl,
 }: ClassGridProps) {
   const [levelFilter, setLevelFilter] = useState<SchoolLevel>('All');
   const [globalQuery, setGlobalQuery] = useState('');
@@ -72,10 +68,7 @@ export function ClassGrid({
     setSearchError(null);
 
     const timer = window.setTimeout(() => {
-      searchLiveSyllabus(trimmed, {
-        endpoint: endpointUrl || undefined,
-        signal: controller.signal,
-      })
+      searchLiveSyllabus(trimmed, { signal: controller.signal })
         .then((res) => {
           if (controller.signal.aborted) return;
           if (!res.ok) {
@@ -95,13 +88,13 @@ export function ClassGrid({
             setSearching(false);
           }
         });
-    }, 260);
+    }, 240);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [globalQuery, endpointUrl]);
+  }, [globalQuery]);
 
   const showLevelTabs = classes.some((c) => Boolean(c.level));
   const schoolName = config?.school || SCHOOL_INFO.name;
@@ -155,15 +148,6 @@ export function ClassGrid({
                 <span>Dark Mode</span>
               </>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenAppsScript}
-            className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-colors hover:border-amber-700 sm:text-sm dark:border-[#243656] dark:bg-[#132038] dark:text-[#F2F4F8] dark:hover:border-[#E0B04B]"
-          >
-            <Code2 className="h-4 w-4 text-amber-700 dark:text-[#E0B04B]" aria-hidden="true" />
-            <span>Apps Script HTML</span>
           </button>
         </div>
       </div>
@@ -229,7 +213,7 @@ export function ClassGrid({
       {loading ? (
         <div className="mt-10 flex min-h-[240px] flex-col items-center justify-center gap-3 text-sm text-slate-500 dark:text-[#9AA8C2]">
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-slate-300 border-t-amber-700 dark:border-[#243656] dark:border-t-[#E0B04B]" />
-          <span>Loading live classes from Google Apps Script…</span>
+          <span>Loading classes…</span>
         </div>
       ) : error ? (
         <div className="mt-8 rounded-2xl border border-dashed border-slate-300 px-6 py-12 text-center dark:border-[#243656]">
@@ -251,7 +235,7 @@ export function ClassGrid({
           <div className="mb-3 flex items-center justify-between text-xs text-slate-500 sm:text-sm dark:text-[#9AA8C2]">
             <span>
               {searching
-                ? 'Searching across live class syllabi…'
+                ? 'Searching across all classes…'
                 : searchError
                 ? searchError
                 : globalHits.length === 0

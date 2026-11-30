@@ -5,7 +5,6 @@ interface TopBarProps {
   isDetailView: boolean;
   onGoHome: () => void;
   onFocusSearch: () => void;
-  onOpenAppsScript: () => void;
   onPrint: () => void;
 }
 
@@ -13,7 +12,6 @@ export function TopBar({
   isDetailView,
   onGoHome,
   onFocusSearch,
-  onOpenAppsScript,
   onPrint,
 }: TopBarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -53,13 +51,6 @@ export function TopBar({
             className="min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-4 transition-colors hover:text-slate-950 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 dark:text-[#9AA8C2] dark:hover:text-white"
           >
             Search
-          </button>
-          <button
-            type="button"
-            onClick={onOpenAppsScript}
-            className="min-h-[40px] shrink-0 cursor-pointer whitespace-nowrap text-sm font-medium text-slate-600 underline-offset-4 transition-colors hover:text-slate-950 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 dark:text-[#9AA8C2] dark:hover:text-white"
-          >
-            Apps Script
           </button>
         </nav>
 
@@ -118,13 +109,6 @@ export function TopBar({
               className="flex min-h-[44px] w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-200/60 dark:text-[#F2F4F8] dark:hover:bg-[#192946]"
             >
               Search Lessons
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavClick(onOpenAppsScript)}
-              className="flex min-h-[44px] w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm font-medium text-slate-700 hover:bg-slate-200/60 dark:text-[#F2F4F8] dark:hover:bg-[#192946]"
-            >
-              Apps Script Responsive Code
             </button>
           </div>
         </div>
