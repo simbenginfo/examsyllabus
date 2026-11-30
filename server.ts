@@ -4,12 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = 3000;
+const PORT = Number(process.env.DEFAULT_APP_PORT || process.env.PORT || 3000);
 
 const DEFAULT_APPS_SCRIPT_URL =
   'https://script.google.com/macros/s/AKfycbz-rI6ukWOoDnA7oldkGUjvu65F0DTpWzayxLKilf-YfJhhDD1FsdUAbQezlFGLJAU6/exec';
 
-const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes
+const CACHE_TTL_MS = 2 * 60 * 1000;
 
 interface CacheEntry<T> {
   data: T;
@@ -62,6 +62,12 @@ interface RawClassSyllabusResponse {
 
 const appDataCache = new Map<string, CacheEntry<RawAppDataResponse>>();
 const classCache = new Map<string, CacheEntry<RawClassSyllabusResponse>>();
+let nocacheCounter = 1;
+let warmingInProgress = false;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 function resolveAllowedAppsScriptBase(rawUrl?: unknown): string {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
@@ -88,33 +94,48 @@ function deriveLevel(grade?: number): 'Primary' | 'Middle' | 'Secondary' | 'Seni
 async function callAppsScript<T>(baseUrl: string, fnName: string, args: unknown[]): Promise<T> {
   const payload = [fnName, JSON.stringify(args), null, [0], null, null, true, 0];
   const body = `request=${encodeURIComponent(JSON.stringify(payload))}`;
-  const callbackUrl = `${baseUrl}/callback?nocache_id=${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
 
-  const res = await fetch(callbackUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-      'X-Same-Domain': '1',
-      Origin: 'https://script.google.com',
-      Referer: `${baseUrl}/exec`,
-    },
-    body,
-  });
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const callbackUrl = `${baseUrl}/callback?nocache_id=${nocacheCounter++}`;
+      const res = await fetch(callbackUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          'X-Same-Domain': '1',
+          Origin: 'https://script.google.com',
+          Referer: `${baseUrl}/exec`,
+        },
+        body,
+      });
 
-  if (!res.ok) {
-    throw new Error(`Apps Script returned HTTP ${res.status}`);
+      const text = await res.text();
+      if (!res.ok) {
+        throw new Error(`Apps Script returned HTTP ${res.status}`);
+      }
+
+      const stripped = text.replace(/^\)\]\}'\s*/, '').trim();
+      if (!stripped || stripped.startsWith('<')) {
+        throw new Error('Apps Script returned an HTML page instead of RPC data.');
+      }
+
+      const parsed = JSON.parse(stripped) as Array<[string, [number, string]]>;
+      if (!Array.isArray(parsed) || !parsed[0] || !Array.isArray(parsed[0][1])) {
+        throw new Error('Unexpected response structure from Apps Script');
+      }
+
+      const rawResult = parsed[0][1][1];
+      return JSON.parse(rawResult) as T;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error('Apps Script request failed');
+      if (attempt === 0) {
+        await delay(350);
+      }
+    }
   }
 
-  const text = await res.text();
-  const stripped = text.replace(/^\)\]\}'\s*/, '');
-  const parsed = JSON.parse(stripped) as Array<[string, [number, string]]>;
-
-  if (!Array.isArray(parsed) || !parsed[0] || !Array.isArray(parsed[0][1])) {
-    throw new Error('Unexpected response structure from Apps Script');
-  }
-
-  const rawResult = parsed[0][1][1];
-  return JSON.parse(rawResult) as T;
+  throw lastError ?? new Error('Apps Script request failed');
 }
 
 async function getLiveAppData(baseUrl: string, bypassCache = false): Promise<RawAppDataResponse> {
@@ -159,20 +180,32 @@ async function getLiveClassSyllabus(
 }
 
 async function warmAllClasses(baseUrl: string, classes: RawClassItem[], bypassCache = false) {
-  const concurrency = 4;
-  const queue = [...classes];
-  const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
-    while (queue.length > 0) {
-      const next = queue.shift();
-      if (!next) break;
-      try {
-        await getLiveClassSyllabus(baseUrl, next.name, bypassCache);
-      } catch {
-        // Ignore individual tab failures during background warming
+  if (warmingInProgress) return;
+  warmingInProgress = true;
+  try {
+    const concurrency = 2;
+    const queue = [...classes];
+    const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+      while (queue.length > 0) {
+        const next = queue.shift();
+        if (!next) break;
+        const cacheKey = `${baseUrl}::${next.name}`;
+        const existing = classCache.get(cacheKey);
+        if (!bypassCache && existing && existing.expiresAt > Date.now()) {
+          continue;
+        }
+        try {
+          await getLiveClassSyllabus(baseUrl, next.name, bypassCache);
+          await delay(80);
+        } catch {
+          // Ignore individual tab failures during background warming
+        }
       }
-    }
-  });
-  await Promise.all(workers);
+    });
+    await Promise.all(workers);
+  } finally {
+    warmingInProgress = false;
+  }
 }
 
 async function startServer() {
@@ -188,7 +221,6 @@ async function startServer() {
         }
       }
       const data = await getLiveAppData(baseUrl, refresh);
-      // Warm class syllabus cache in background so search & detail views respond fast
       if (data.ok && Array.isArray(data.classes)) {
         void warmAllClasses(baseUrl, data.classes, false);
       }
@@ -279,19 +311,29 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV === 'production') {
-    const distDir = path.join(__dirname, 'dist');
+  const distDir = path.join(__dirname, 'dist');
+  let useStaticProd = process.env.NODE_ENV === 'production';
+
+  if (!useStaticProd) {
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } catch {
+      if (fs.existsSync(path.join(distDir, 'index.html'))) {
+        useStaticProd = true;
+      }
+    }
+  }
+
+  if (useStaticProd) {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
-  } else {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
   }
 
   app.listen(PORT, '0.0.0.0', () => {

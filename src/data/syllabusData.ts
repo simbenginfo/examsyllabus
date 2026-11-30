@@ -21,6 +21,57 @@ function buildApiQuery(params: Record<string, string | undefined>): string {
   return qs ? `?${qs}` : '';
 }
 
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchJsonSafe<T>(url: string, init?: RequestInit): Promise<T> {
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (init?.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    try {
+      const res = await fetch(url, {
+        ...init,
+        credentials: 'same-origin',
+        headers: {
+          Accept: 'application/json',
+          ...init?.headers,
+        },
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      const rawText = await res.text();
+      const trimmed = rawText.trimStart();
+
+      if (trimmed.startsWith('<') || (!contentType.includes('application/json') && !trimmed.startsWith('{'))) {
+        throw new Error(
+          'Live backend returned an HTML page instead of JSON. Please click Retry or reload.'
+        );
+      }
+
+      const parsed = JSON.parse(rawText) as T & { ok?: boolean; error?: string };
+      if (!res.ok && !parsed.error) {
+        throw new Error(`Server error (${res.status})`);
+      }
+      return parsed;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      lastError = err instanceof Error ? err : new Error('Network error');
+      if (attempt < 2) {
+        await wait(600 * (attempt + 1));
+      }
+    }
+  }
+
+  throw lastError ?? new Error('Unable to load syllabus data.');
+}
+
 export async function fetchLiveAppData(options?: {
   endpoint?: string;
   refresh?: boolean;
@@ -29,12 +80,7 @@ export async function fetchLiveAppData(options?: {
     endpoint: options?.endpoint,
     refresh: options?.refresh ? '1' : undefined,
   });
-  const res = await fetch(`/api/app-data${qs}`);
-  const data = (await res.json()) as AppDataResponse;
-  if (!res.ok && !data.error) {
-    throw new Error(`Server error (${res.status})`);
-  }
-  return data;
+  return fetchJsonSafe<AppDataResponse>(`/api/app-data${qs}`);
 }
 
 export async function fetchLiveClassSyllabus(
@@ -45,12 +91,7 @@ export async function fetchLiveClassSyllabus(
     endpoint: options?.endpoint,
     refresh: options?.refresh ? '1' : undefined,
   });
-  const res = await fetch(`/api/syllabus/${encodeURIComponent(className)}${qs}`);
-  const data = (await res.json()) as ClassSyllabusResponse;
-  if (!res.ok && !data.error) {
-    throw new Error(`Server error (${res.status})`);
-  }
-  return data;
+  return fetchJsonSafe<ClassSyllabusResponse>(`/api/syllabus/${encodeURIComponent(className)}${qs}`);
 }
 
 export async function searchLiveSyllabus(
@@ -61,10 +102,5 @@ export async function searchLiveSyllabus(
     q: query,
     endpoint: options?.endpoint,
   });
-  const res = await fetch(`/api/search${qs}`, { signal: options?.signal });
-  const data = (await res.json()) as GlobalSearchResponse;
-  if (!res.ok && !data.error) {
-    throw new Error(`Server error (${res.status})`);
-  }
-  return data;
+  return fetchJsonSafe<GlobalSearchResponse>(`/api/search${qs}`, { signal: options?.signal });
 }
